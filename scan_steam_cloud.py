@@ -178,6 +178,13 @@ def extract_entries_recursive(
         if not target_platforms:
             target_platforms = list(base.get("target_platforms", []))
 
+        cover = first_str(node, ("cover",)) or base.get("cover", "")
+        hero = first_str(node, ("hero",)) or base.get("hero", "")
+        raw_shots = node.get("screenshots") or base.get("screenshots") or []
+        screenshots = [str(s) for s in raw_shots if isinstance(s, str) and s.strip().startswith("http")][:8]
+        raw_genres = node.get("genres") or base.get("genres") or []
+        genres = [str(g) for g in raw_genres if isinstance(g, str) and g.strip()][:6]
+
         record = {
             "repo": repo,
             "name": name or game or repo.split("/")[1],
@@ -189,6 +196,10 @@ def extract_entries_recursive(
             "target_platforms": target_platforms,
             "source_catalog": source_name,
             "recompa_id": recompa_id,
+            "cover": cover,
+            "hero": hero,
+            "screenshots": screenshots,
+            "genres": genres,
         }
 
         existing = found.get(key_lower)
@@ -219,6 +230,18 @@ def extract_entries_recursive(
         v = first_str(node, ("id", "slug"))
         if v:
             child_inherited["recompa_id"] = v
+    art = node.get("art")
+    if isinstance(art, dict):
+        for ak in ("cover", "hero", "logo"):
+            av = art.get(ak)
+            if isinstance(av, str) and av.strip().startswith("http"):
+                child_inherited[ak] = av.strip()
+        shots = art.get("screenshots")
+        if isinstance(shots, list):
+            child_inherited["screenshots"] = [str(s) for s in shots if isinstance(s, str) and s.strip().startswith("http")][:8]
+        gens = art.get("genres")
+        if isinstance(gens, list):
+            child_inherited["genres"] = [str(g) for g in gens if isinstance(g, str) and g.strip()][:6]
     platforms: list[str] = []
     for pkey in ("platforms", "target_platforms", "os", "targets"):
         if pkey in node:
@@ -739,6 +762,10 @@ def main() -> int:
             "archived": meta.get("isArchived", rec.get("archived", False)),
             "confidence": st,
             "evidence": rec.get("evidence") or [],
+            "cover": entry.get("cover") or "",
+            "hero": entry.get("hero") or "",
+            "screenshots": (entry.get("screenshots") or [])[:4],
+            "genres": entry.get("genres") or [],
         }
         if st in ("high", "medium"):
             items.append(out_obj)

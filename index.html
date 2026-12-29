@@ -155,6 +155,27 @@
       padding: 2px 7px;
       background: rgba(255,255,255,0.02);
     }
+    .card-img {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0d1117;
+    }
+    .shots {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: thin;
+    }
+    .shots img {
+      height: 72px;
+      width: auto;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      flex: 0 0 auto;
+    }
     .ev-list {
       display: flex;
       flex-direction: column;
@@ -366,8 +387,15 @@
           ? `<a class="btn btn-primary" href="${safeUrl(x.latest_apk_url)}" target="_blank" rel="noopener">Scarica APK${esc(fmtSize(x.latest_apk_size))}</a>`
           : "";
 
+        const coverImg = x.cover || x.hero || "";
+        const shotsHtml = (x.screenshots || []).slice(0, 4)
+          .map((s) => `<img loading="lazy" src="${safeUrl(s)}" alt="Screenshot ${esc(x.game || x.name)}" />`)
+          .join("");
+
         return `
           <article class="card">
+            ${coverImg ? `<img class="card-img" loading="lazy" src="${safeUrl(coverImg)}" alt="Copertina ${esc(x.game || x.name)}" />` : ""}
+            ${shotsHtml ? `<div class="shots">${shotsHtml}</div>` : ""}
             <div class="card-head">
               <div>
                 <h2 class="title">${esc(x.game || x.name)}</h2>
@@ -382,6 +410,7 @@
               <span class="tag">Push: ${esc(fmtDate(x.pushed_at))}</span>
               ${x.latest_tag ? `<span class="tag">${esc(x.latest_tag)}</span>` : ""}
               ${x.archived ? `<span class="tag">Archiviato</span>` : ""}
+              ${(x.genres || []).slice(0, 3).map((g) => `<span class="tag">${esc(g)}</span>`).join("")}
             </div>
             <div class="ev-list">${evHtml}</div>
             <div class="actions">
