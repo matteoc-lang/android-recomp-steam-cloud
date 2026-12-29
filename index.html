@@ -143,6 +143,21 @@
     .b-medium { color: #e3b341; background: var(--med-bg); border-color: rgba(210,153,34,0.4); }
     .b-review { color: var(--rev); background: var(--rev-bg); border-color: var(--border); }
     .b-none { color: var(--muted); background: rgba(255,255,255,0.04); border-color: var(--border); }
+    .variants-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .variant {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+    }
     .tags {
       display: flex;
       flex-wrap: wrap;
@@ -406,14 +421,24 @@
         const isNewToday = x.added_at && new Date(x.added_at).toDateString() === new Date().toDateString();
         const isRecent = x.added_at && new Date(x.added_at).getTime() >= Date.now() - 7 * 24 * 3600 * 1000;
 
+        const variantsHtml = (x.variants || []).map((v) => `
+          <div class="variant">
+            <a class="btn" href="${safeUrl(v.repo_url)}" target="_blank" rel="noopener">${esc(v.repo)}</a>
+            <span class="badge ${v.confidence === 'high' ? 'b-high' : v.confidence === 'medium' ? 'b-med' : 'b-none'}">${v.confidence.toUpperCase()}</span>
+            ${v.stars ? `<span class="tag">★ ${esc(v.stars)}</span>` : ""}
+          </div>
+        `).join("");
+
+        const steamBadge = x.steam_related === false ? `<span class="badge b-none">☁️ NON-STEAM</span>` : "";
+
         return `
           <article class="card">
             ${coverImg ? `<img class="card-img" loading="lazy" src="${safeUrl(coverImg)}" alt="Copertina ${esc(x.game || x.name)}" />` : ""}
             ${shotsHtml ? `<div class="shots">${shotsHtml}</div>` : ""}
             <div class="card-head">
               <div>
-                <h2 class="title">${esc(x.game || x.name)}${isNewToday ? ' <span class="badge b-high">🆕 OGGI</span>' : isRecent ? ' <span class="badge b-med">NUOVO</span>' : ""}</h2>
-                <div class="repo">${esc(x.repo)}</div>
+                <h2 class="title">${esc(x.game || x.name)}${isNewToday ? ' <span class="badge b-high">🆕 OGGI</span>' : isRecent ? ' <span class="badge b-med">NUOVO</span>' : ""}${steamBadge}</h2>
+                <div class="repo">${esc(x.repo)}${(x.variants || []).length ? ` <span class="tag">+${x.variants.length} varianti</span>` : ""}</div>
               </div>
               <span class="badge ${bCls}">${bLbl}</span>
             </div>
@@ -428,6 +453,7 @@
               ${(x.genres || []).slice(0, 3).map((g) => `<span class="tag">${esc(g)}</span>`).join("")}
             </div>
             <div class="ev-list">${evHtml}</div>
+            ${variantsHtml ? `<div class="variants-list">${variantsHtml}</div>` : ""}
             <div class="actions">
               ${apkBtn}
               <a class="btn" href="${safeUrl(x.releases_url)}" target="_blank" rel="noopener">Releases</a>

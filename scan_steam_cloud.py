@@ -21,9 +21,10 @@ import requests
 
 RECOMPA_INDEX_URL = "https://recompa.app/index.json"
 DECOMP_BUDDY_URL = "https://tanookistudios.com/decomp-buddy/catalog.json"
+DROID_RECOMP_URL = "https://raw.githubusercontent.com/MooPuu/droid-recomp/HEAD/catalog.json"
 GITHUB_GRAPHQL_URL = "https://api.github.com/graphql"
 
-SCANNER_VERSION = 2
+SCANNER_VERSION = 3
 META_BATCH_SIZE = 50
 DETAIL_BATCH_SIZE = 15
 
@@ -49,6 +50,7 @@ EXCLUDED_OWNERS = {
 
 EXCLUDED_KINDS = {"emulator", "port-builder", "port_builder", "tool", "driver"}
 EXCLUDED_TYPES = {"emulator", "embedded_emulator", "embedded-emulator"}
+EXCLUDED_GAME_PATTERNS = {"recompa", "recomp launcher", "launcher", "pocket launcher"}
 
 GITHUB_URL_RE = re.compile(
     r"(?:https?://(?:www\.)?github\.com/|git@github\.com:)"
@@ -181,8 +183,8 @@ def extract_entries_recursive(
         if not target_platforms:
             target_platforms = list(base.get("target_platforms", []))
 
-        cover = first_str(node, ("cover",)) or base.get("cover", "")
-        hero = first_str(node, ("hero",)) or base.get("hero", "")
+        cover = first_str(node, ("cover", "cover_cdn")) or base.get("cover", "")
+        hero = first_str(node, ("hero", "cover_cdn")) or base.get("hero", "")
         raw_shots = node.get("screenshots") or base.get("screenshots") or []
         screenshots = [str(s) for s in raw_shots if isinstance(s, str) and s.strip().startswith("http")][:8]
         raw_genres = node.get("genres") or base.get("genres") or []
@@ -285,7 +287,14 @@ def describe_top_level(data: Any) -> str:
 def should_include_entry(entry: dict[str, Any], allowed_types: set[str], allow_all_types: bool) -> tuple[bool, str]:
     kind = entry.get("kind", "")
     port_type = entry.get("port_type", "")
+    game = entry.get("game", "").lower()
+    name = entry.get("name", "").lower()
+    repo = entry.get("repo", "").lower()
 
+    # Exclude launcher apps and catalog tools
+    if game in EXCLUDED_GAME_PATTERNS or name in EXCLUDED_GAME_PATTERNS or "launcher" in repo:
+        return False, f"launcher_app:{game or name or repo}"
+    
     if kind in EXCLUDED_KINDS:
         return False, f"kind:{kind}"
     if port_type in EXCLUDED_TYPES:
@@ -328,12 +337,13 @@ def classify_steam_cloud(
     release_body: str,
     gradle_texts: list[tuple[str, str]],
     tree_names: list[str],
-) -> tuple[str, list[dict[str, str]]]:
+) -> tuple[str, list[dict[str, str]], bool]:
     evidence: list[dict[str, str]] = []
     seen_snippets: set[str] = set()
     has_high = False
     has_medium = False
     has_review = False
+    steam_mentioned = False
 
     def add_ev(source: str, level: str, snippet: str, label: str) -> None:
         key = f"{source}:{snippet[:80].lower()}"
@@ -346,6 +356,13 @@ def classify_steam_cloud(
             "label": label,
             "snippet": snippet,
         })
+
+    # Check if Steam is mentioned anywhere
+    all_texts = [readme_text, repo_description, release_name, release_body] + [c for _, c in gradle_texts]
+    for text in all_texts:
+        if text and re.search(r"\bsteam\b", text, re.I):
+            steam_mentioned = True
+            break
 
     for fname, content in gradle_texts:
         if not content:
@@ -416,12 +433,12 @@ def classify_steam_cloud(
     evidence.sort(key=lambda e: order.get(e["level"], 9))
 
     if has_high:
-        return "high", [e for e in evidence if e["level"] in ("high", "medium")][:4]
+        return "high", [e for e in evidence if e["level"] in ("high", "medium")][:4], steam_mentioned
     if has_medium:
-        return "medium", [e for e in evidence if e["level"] == "medium"][:4]
+        return "medium", [e for e in evidence if e["level"] == "medium"][:4], steam_mentioned
     if has_review:
-        return "review", evidence[:3]
-    return "none", []
+        return "review", evidence[:3], steam_mentioned
+    return "none", [], steam_mentioned
 
 
 def pick_best_apk(assets: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -608,6 +625,15 @@ def main() -> int:
     extract_entries_recursive(recompa_raw, "recompa", raw_entries)
     sources_used.append(args.recompa_url)
 
+    print(f"[INFO] Scarico {DROID_RECOMP_URL} ...")
+    try:
+        droid_raw = fetch_json(DROID_RECOMP_URL)
+        print(f"[INFO] Struttura DroidRecomp: {describe_top_level(droid_raw)}")
+        extract_entries_recursive(droid_raw, "droid-recomp", raw_entries)
+        sources_used.append(DROID_RECOMP_URL)
+    except Exception as exc:
+        print(f"[WARN] Impossibile leggere DroidRecomp: {exc}", file=sys.stderr)
+
     if args.include_decomp_buddy:
         print(f"[INFO] Scarico {DECOMP_BUDDY_URL} ...")
         try:
@@ -702,7 +728,7 @@ def main() -> int:
             rel_assets = ((rel.get("releaseAssets") or {}).get("nodes") or [])
             best_apk = pick_best_apk(rel_assets)
 
-            status, evidence = classify_steam_cloud(
+            status, evidence, steam_related = classify_steam_cloud(
                 readme_text=readme_text,
                 repo_description=node.get("description") or "",
                 release_name=rel_name,
@@ -728,6 +754,7 @@ def main() -> int:
                 "latest_apk_size": best_apk.get("size") if best_apk else 0,
                 "status": status,
                 "evidence": evidence,
+                "steam_related": steam_related,
             }
 
         save_json(cache_path, cache)
@@ -770,6 +797,7 @@ def main() -> int:
             "archived": meta.get("isArchived", rec.get("archived", False)),
             "confidence": st,
             "evidence": rec.get("evidence") or [],
+            "steam_related": rec.get("steam_related", True),
             "cover": entry.get("cover") or "",
             "hero": entry.get("hero") or "",
             "screenshots": (entry.get("screenshots") or [])[:4],
@@ -786,8 +814,36 @@ def main() -> int:
     items.sort(key=sort_key)
     review.sort(key=sort_key)
 
-    # Novità: entries aggiunte al catalogo negli ultimi 7 giorni (con o senza Steam Cloud)
-    in_list = {x["repo"].lower(): x["confidence"] for x in items + review}
+    # Raggruppa per gioco: una card con varianti per ogni repo disponibile
+    from collections import defaultdict
+    game_groups = defaultdict(list)
+    for x in items + review:
+        gkey = x["game"].lower().strip()
+        game_groups[gkey].append(x)
+    
+    grouped_items = []
+    for gkey, members in game_groups.items():
+        if len(members) == 1:
+            grouped_items.append(members[0])
+        else:
+            primary = members[0]
+            primary["variants"] = [
+                {
+                    "repo": m["repo"],
+                    "repo_url": m["repo_url"],
+                    "confidence": m["confidence"],
+                    "stars": m["stars"],
+                }
+                for m in members[1:]
+            ]
+            grouped_items.append(primary)
+    
+    # Filter and sort grouped items
+    grouped_items = [x for x in grouped_items if x["confidence"] in ("high", "medium")]
+    grouped_items.sort(key=sort_key)
+
+    # Novità: entries aggiunte al catalogo negli ultimi 7 giorni con Steam Cloud
+    in_list = {x["repo"].lower(): x["confidence"] for x in grouped_items}
     recent_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
     recent_added = []
     for rk, entry in selected.items():
@@ -804,6 +860,9 @@ def main() -> int:
             continue
         rec = cache.get(rk) or {}
         conf = in_list.get(rk, "")
+        # Solo se ha Steam Cloud
+        if not conf:
+            continue
         recent_added.append({
             "repo": entry.get("repo") or rec.get("repo") or "",
             "repo_url": rec.get("repo_url") or f"https://github.com/{entry.get('repo', '')}",
@@ -816,7 +875,7 @@ def main() -> int:
             "screenshots": (entry.get("screenshots") or [])[:4],
             "genres": entry.get("genres") or [],
             "added_at": added,
-            "in_cloud_list": bool(conf),
+            "in_cloud_list": True,
             "confidence": conf,
             "stars": rec.get("stars") or 0,
             "pushed_at": rec.get("pushed_at") or "",
@@ -836,20 +895,20 @@ def main() -> int:
             "scanned_android_recomps": len(selected),
             "skipped_breakdown": skip_reasons,
             "missing_or_deleted_repos": missing_repos,
-            "high_confidence": counts["high"],
-            "medium_confidence": counts["medium"],
-            "review_negated_or_planned": counts["review"],
+            "high_confidence": len([x for x in grouped_items if x["confidence"] == "high"]),
+            "medium_confidence": len([x for x in grouped_items if x["confidence"] == "medium"]),
+            "review_negated_or_planned": len(review),
             "no_signal": counts["none"],
             "recent_added_7d": len(recent_added),
         },
-        "items": items,
+        "items": grouped_items,
         "review": review,
         "recent_added": recent_added,
     }
 
     save_json(cache_path, cache)
     save_json(output_path, result)
-    print(f"[OK] Scritto {output_path}: high={counts['high']}, medium={counts['medium']}, review={counts['review']}, none={counts['none']}")
+    print(f"[OK] Scritto {output_path}: games={len(grouped_items)}, high={len([x for x in grouped_items if x['confidence']=='high'])}, medium={len([x for x in grouped_items if x['confidence']=='medium'])}, recent={len(recent_added)}")
     return 0
 
 
