@@ -284,6 +284,7 @@
       <button class="pill" data-mode="medium">Solo Media</button>
       <button class="pill" data-mode="review">Scartate / TODO</button>
       <button class="pill" data-mode="new">Novità (ultimi 7 giorni)</button>
+      <button class="pill" data-mode="nonsteam">Non-Steam (cloud non Steam)</button>
     </div>
 
     <div class="grid" id="grid"></div>
@@ -341,6 +342,7 @@
         <div class="stat">Confidenza alta: <b>${esc(st.high_confidence ?? 0)}</b></div>
         <div class="stat">Confidenza media: <b>${esc(st.medium_confidence ?? 0)}</b></div>
         <div class="stat">Scartate / TODO: <b>${esc(st.review_negated_or_planned ?? 0)}</b></div>
+        <div class="stat">Cloud non-Steam: <b>${esc(st.non_steam_games ?? 0)}</b></div>
         <div class="stat">Aggiunti (7 giorni): <b>${esc(st.recent_added_7d ?? 0)}</b></div>
       `;
 
@@ -371,8 +373,13 @@
         pool = payload.review || [];
       } else if (mode === "new") {
         pool = payload.recent_added || [];
+      } else if (mode === "nonsteam") {
+        // Sezione a parte: giochi con cloud save ma NON Steam (es. RecompLauncher,
+        // Google Drive, Syncthing — come Dark Cloud 2)
+        pool = (payload.items || []).filter((x) => x.steam_related === false);
       } else {
-        pool = payload.items || [];
+        // Lista principale: solo giochi con sync Steam
+        pool = (payload.items || []).filter((x) => x.steam_related !== false);
       }
       if (mode === "high") pool = pool.filter((x) => x.confidence === "high");
       if (mode === "medium") pool = pool.filter((x) => x.confidence === "medium");

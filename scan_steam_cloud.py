@@ -50,7 +50,7 @@ EXCLUDED_OWNERS = {
 
 EXCLUDED_KINDS = {"emulator", "port-builder", "port_builder", "tool", "driver"}
 EXCLUDED_TYPES = {"emulator", "embedded_emulator", "embedded-emulator"}
-EXCLUDED_GAME_PATTERNS = {"recompa", "recomp launcher", "launcher", "pocket launcher"}
+EXCLUDED_GAME_PATTERNS = {"recompa", "recomp launcher"}
 
 GITHUB_URL_RE = re.compile(
     r"(?:https?://(?:www\.)?github\.com/|git@github\.com:)"
@@ -291,9 +291,12 @@ def should_include_entry(entry: dict[str, Any], allowed_types: set[str], allow_a
     name = entry.get("name", "").lower()
     repo = entry.get("repo", "").lower()
 
-    # Exclude launcher apps and catalog tools
-    if game in EXCLUDED_GAME_PATTERNS or name in EXCLUDED_GAME_PATTERNS or "launcher" in repo:
-        return False, f"launcher_app:{game or name or repo}"
+    # Escludi solo le app-catalogo/generiche (es. "recompa", "recomp launcher").
+    # I launcher specifici di un gioco (Terraria via tML-Pocket-Launcher, ecc.)
+    # sono port reali e restano inclusi.
+    norm_gn = (game or name).replace("-", " ").replace("_", " ").strip()
+    if norm_gn in EXCLUDED_GAME_PATTERNS:
+        return False, f"catalog_app:{norm_gn}"
     
     if kind in EXCLUDED_KINDS:
         return False, f"kind:{kind}"
@@ -864,6 +867,11 @@ def main() -> int:
         # Solo se ha Steam Cloud
         if not conf:
             continue
+        # ...e solo se la sincronizzazione è Steam (es. Dark Cloud 2 usa cloud
+        # non-Steam: va nella sezione Non-Steam, non nelle Novità)
+        steam_rel = rec.get("steam_related", True)
+        if not steam_rel:
+            continue
         recent_added.append({
             "repo": entry.get("repo") or rec.get("repo") or "",
             "repo_url": rec.get("repo_url") or f"https://github.com/{entry.get('repo', '')}",
@@ -877,6 +885,7 @@ def main() -> int:
             "genres": entry.get("genres") or [],
             "added_at": added,
             "in_cloud_list": True,
+            "steam_related": True,
             "confidence": conf,
             "stars": rec.get("stars") or 0,
             "pushed_at": rec.get("pushed_at") or "",
@@ -887,6 +896,9 @@ def main() -> int:
         })
     recent_added.sort(key=lambda x: x["added_at"], reverse=True)
 
+    steam_items = [x for x in grouped_items if x.get("steam_related", True)]
+    non_steam_items = [x for x in grouped_items if not x.get("steam_related", True)]
+
     result = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "sources": sources_used,
@@ -896,9 +908,10 @@ def main() -> int:
             "scanned_android_recomps": len(selected),
             "skipped_breakdown": skip_reasons,
             "missing_or_deleted_repos": missing_repos,
-            "high_confidence": len([x for x in grouped_items if x["confidence"] == "high"]),
-            "medium_confidence": len([x for x in grouped_items if x["confidence"] == "medium"]),
+            "high_confidence": len([x for x in steam_items if x["confidence"] == "high"]),
+            "medium_confidence": len([x for x in steam_items if x["confidence"] == "medium"]),
             "review_negated_or_planned": len(review),
+            "non_steam_games": len(non_steam_items),
             "no_signal": counts["none"],
             "recent_added_7d": len(recent_added),
         },
