@@ -13,7 +13,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -786,6 +786,47 @@ def main() -> int:
     items.sort(key=sort_key)
     review.sort(key=sort_key)
 
+    # Novità: entries aggiunte al catalogo negli ultimi 7 giorni (con o senza Steam Cloud)
+    in_list = {x["repo"].lower(): x["confidence"] for x in items + review}
+    recent_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    recent_added = []
+    for rk, entry in selected.items():
+        added = entry.get("added_at") or ""
+        if not added:
+            continue
+        try:
+            dt = datetime.fromisoformat(added.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        if dt < recent_cutoff:
+            continue
+        rec = cache.get(rk) or {}
+        conf = in_list.get(rk, "")
+        recent_added.append({
+            "repo": entry.get("repo") or rec.get("repo") or "",
+            "repo_url": rec.get("repo_url") or f"https://github.com/{entry.get('repo', '')}",
+            "game": entry.get("game") or entry.get("name") or "",
+            "name": entry.get("name") or "",
+            "port_type": entry.get("port_type") or "",
+            "original_platform": entry.get("original_platform") or "—",
+            "cover": entry.get("cover") or "",
+            "hero": entry.get("hero") or "",
+            "screenshots": (entry.get("screenshots") or [])[:4],
+            "genres": entry.get("genres") or [],
+            "added_at": added,
+            "in_cloud_list": bool(conf),
+            "confidence": conf,
+            "stars": rec.get("stars") or 0,
+            "pushed_at": rec.get("pushed_at") or "",
+            "latest_tag": rec.get("latest_tag") or "",
+            "latest_apk_url": rec.get("latest_apk_url") or "",
+            "latest_apk_name": rec.get("latest_apk_name") or "",
+            "latest_apk_size": rec.get("latest_apk_size") or 0,
+        })
+    recent_added.sort(key=lambda x: x["added_at"], reverse=True)
+
     result = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "sources": sources_used,
@@ -799,9 +840,11 @@ def main() -> int:
             "medium_confidence": counts["medium"],
             "review_negated_or_planned": counts["review"],
             "no_signal": counts["none"],
+            "recent_added_7d": len(recent_added),
         },
         "items": items,
         "review": review,
+        "recent_added": recent_added,
     }
 
     save_json(cache_path, cache)

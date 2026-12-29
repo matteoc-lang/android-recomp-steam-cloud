@@ -142,6 +142,7 @@
     .b-high { color: #7ee787; background: var(--high-bg); border-color: rgba(46,160,67,0.4); }
     .b-medium { color: #e3b341; background: var(--med-bg); border-color: rgba(210,153,34,0.4); }
     .b-review { color: var(--rev); background: var(--rev-bg); border-color: var(--border); }
+    .b-none { color: var(--muted); background: rgba(255,255,255,0.04); border-color: var(--border); }
     .tags {
       display: flex;
       flex-wrap: wrap;
@@ -325,6 +326,7 @@
         <div class="stat">Confidenza alta: <b>${esc(st.high_confidence ?? 0)}</b></div>
         <div class="stat">Confidenza media: <b>${esc(st.medium_confidence ?? 0)}</b></div>
         <div class="stat">Scartate / TODO: <b>${esc(st.review_negated_or_planned ?? 0)}</b></div>
+        <div class="stat">Aggiunti (7 giorni): <b>${esc(st.recent_added_7d ?? 0)}</b></div>
       `;
 
       const platforms = new Set();
@@ -353,9 +355,7 @@
       if (mode === "review") {
         pool = payload.review || [];
       } else if (mode === "new") {
-        const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
-        pool = allGames.filter((x) => x.added_at && new Date(x.added_at).getTime() >= weekAgo);
-        pool.sort((a, b) => String(b.added_at).localeCompare(String(a.added_at)));
+        pool = payload.recent_added || [];
       } else {
         pool = payload.items || [];
       }
@@ -373,6 +373,7 @@
 
       const rank = { high: 0, medium: 1, review: 2 };
       pool = [...pool].sort((a, b) => {
+        if (mode === "new") return String(b.added_at).localeCompare(String(a.added_at));
         if (sort === "pushed") return String(b.pushed_at).localeCompare(String(a.pushed_at));
         if (sort === "stars") return (b.stars || 0) - (a.stars || 0);
         if (sort === "name") return String(a.name).localeCompare(String(b.name));
@@ -386,7 +387,7 @@
       }
 
       grid.innerHTML = pool.map((x) => {
-        const [bCls, bLbl] = badgeInfo(x.confidence);
+        const [bCls, bLbl] = mode === "new" && !x.in_cloud_list ? ["b-none", "NON ANCORA IN LISTA"] : badgeInfo(x.confidence);
         const evHtml = (x.evidence || []).map((e) => `
           <div class="ev">
             <span class="ev-src">[${esc(e.source)}]</span>
@@ -419,8 +420,8 @@
             <div class="tags">
               <span class="tag">${esc(x.original_platform || "—")}</span>
               <span class="tag">${esc(x.port_type || "recomp")}</span>
-              <span class="tag">★ ${esc(x.stars ?? 0)}</span>
-              <span class="tag">Push: ${esc(fmtDate(x.pushed_at))}</span>
+              ${x.stars ? `<span class="tag">★ ${esc(x.stars)}</span>` : ""}
+              ${x.pushed_at ? `<span class="tag">Push: ${esc(fmtDate(x.pushed_at))}</span>` : ""}
               ${x.latest_tag ? `<span class="tag">${esc(x.latest_tag)}</span>` : ""}
               ${x.archived ? `<span class="tag">Archiviato</span>` : ""}
               ${x.added_at ? `<span class="tag">Aggiunto: ${esc(fmtDate(x.added_at))}</span>` : ""}
