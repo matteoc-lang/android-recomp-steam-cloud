@@ -51,7 +51,7 @@ jobs:
       - name: Scansiona catalogo Recompa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python scan_steam_cloud.py --types recomp
+        run: python scan_steam_cloud.py --types recomp,source_port,decomp
 
       - name: Salva cache SHA aggiornata
         if: always()

@@ -267,6 +267,7 @@
       <button class="pill" data-mode="high">Solo Alta</button>
       <button class="pill" data-mode="medium">Solo Media</button>
       <button class="pill" data-mode="review">Scartate / TODO</button>
+      <button class="pill" data-mode="new">Novità (ultimi 7 giorni)</button>
     </div>
 
     <div class="grid" id="grid"></div>
@@ -347,7 +348,17 @@
       const sort = document.getElementById("sortBy").value;
       const apkOnly = document.getElementById("apkOnly").checked;
 
-      let pool = mode === "review" ? (payload.review || []) : (payload.items || []);
+      const allGames = [...(payload.items || []), ...(payload.review || [])];
+      let pool;
+      if (mode === "review") {
+        pool = payload.review || [];
+      } else if (mode === "new") {
+        const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
+        pool = allGames.filter((x) => x.added_at && new Date(x.added_at).getTime() >= weekAgo);
+        pool.sort((a, b) => String(b.added_at).localeCompare(String(a.added_at)));
+      } else {
+        pool = payload.items || [];
+      }
       if (mode === "high") pool = pool.filter((x) => x.confidence === "high");
       if (mode === "medium") pool = pool.filter((x) => x.confidence === "medium");
       if (plat) pool = pool.filter((x) => x.original_platform === plat);
@@ -391,6 +402,8 @@
         const shotsHtml = (x.screenshots || []).slice(0, 4)
           .map((s) => `<img loading="lazy" src="${safeUrl(s)}" alt="Screenshot ${esc(x.game || x.name)}" />`)
           .join("");
+        const isNewToday = x.added_at && new Date(x.added_at).toDateString() === new Date().toDateString();
+        const isRecent = x.added_at && new Date(x.added_at).getTime() >= Date.now() - 7 * 24 * 3600 * 1000;
 
         return `
           <article class="card">
@@ -398,7 +411,7 @@
             ${shotsHtml ? `<div class="shots">${shotsHtml}</div>` : ""}
             <div class="card-head">
               <div>
-                <h2 class="title">${esc(x.game || x.name)}</h2>
+                <h2 class="title">${esc(x.game || x.name)}${isNewToday ? ' <span class="badge b-high">🆕 OGGI</span>' : isRecent ? ' <span class="badge b-med">NUOVO</span>' : ""}</h2>
                 <div class="repo">${esc(x.repo)}</div>
               </div>
               <span class="badge ${bCls}">${bLbl}</span>
@@ -410,6 +423,7 @@
               <span class="tag">Push: ${esc(fmtDate(x.pushed_at))}</span>
               ${x.latest_tag ? `<span class="tag">${esc(x.latest_tag)}</span>` : ""}
               ${x.archived ? `<span class="tag">Archiviato</span>` : ""}
+              ${x.added_at ? `<span class="tag">Aggiunto: ${esc(fmtDate(x.added_at))}</span>` : ""}
               ${(x.genres || []).slice(0, 3).map((g) => `<span class="tag">${esc(g)}</span>`).join("")}
             </div>
             <div class="ev-list">${evHtml}</div>

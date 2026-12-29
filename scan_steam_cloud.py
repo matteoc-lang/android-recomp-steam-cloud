@@ -23,7 +23,7 @@ RECOMPA_INDEX_URL = "https://recompa.app/index.json"
 DECOMP_BUDDY_URL = "https://tanookistudios.com/decomp-buddy/catalog.json"
 GITHUB_GRAPHQL_URL = "https://api.github.com/graphql"
 
-SCANNER_VERSION = 1
+SCANNER_VERSION = 2
 META_BATCH_SIZE = 50
 DETAIL_BATCH_SIZE = 15
 
@@ -67,11 +67,14 @@ HIGH_TEXT_PATTERNS = [
     (re.compile(r"\bsaves?\s+in\s+steam\s+cloud\b", re.I), "Funzione Steam Cloud esplicita"),
     (re.compile(r"\bsteam\s+cloud\s+(?:sync|saves?|saving|support(?:ed)?|integration|backup|enabled)\b", re.I), "Steam Cloud esplicito"),
     (re.compile(r"\bsync(?:s|ing|hroniz\w*)?\s+(?:saves?|progress)?\s*(?:with|via|to|from)\s+steam(?:\s+cloud)?\b", re.I), "Sync salvataggi Steam"),
+    (re.compile(r"\bcloud\s+saves?\s+(?:sync|upload|download|support|backup|auto)\w*\b", re.I), "Sync cloud save esplicito"),
+    (re.compile(r"\b(?:sync|upload|download|mirror|fetch)\w*(?:\s+\w+){0,3}?\s+cloud\s+saves?\b", re.I), "Sync/upload cloud saves esplicito"),
 ]
 
 MEDIUM_TEXT_PATTERNS = [
     (re.compile(r"\bsteam\s*[-_]?\s*cloud\b", re.I), "Menzione Steam Cloud"),
     (re.compile(r"\bsteam\s*[-_]?\s*sync\b", re.I), "Menzione Steam Sync"),
+    (re.compile(r"\bcloud\s+saves?\b", re.I), "Menzione cloud saves"),
 ]
 
 TREE_PATTERNS = [
@@ -184,6 +187,7 @@ def extract_entries_recursive(
         screenshots = [str(s) for s in raw_shots if isinstance(s, str) and s.strip().startswith("http")][:8]
         raw_genres = node.get("genres") or base.get("genres") or []
         genres = [str(g) for g in raw_genres if isinstance(g, str) and g.strip()][:6]
+        added_at = first_str(node, ("added_at",)) or base.get("added_at", "")
 
         record = {
             "repo": repo,
@@ -200,13 +204,14 @@ def extract_entries_recursive(
             "hero": hero,
             "screenshots": screenshots,
             "genres": genres,
+            "added_at": added_at,
         }
 
         existing = found.get(key_lower)
         if not existing:
             found[key_lower] = record
         else:
-            for field in ("name", "game", "port_type", "kind", "original_platform", "description", "recompa_id"):
+            for field in ("name", "game", "port_type", "kind", "original_platform", "description", "recompa_id", "added_at"):
                 if not existing.get(field) and record.get(field):
                     existing[field] = record[field]
             if not existing["target_platforms"] and record["target_platforms"]:
@@ -230,6 +235,9 @@ def extract_entries_recursive(
         v = first_str(node, ("id", "slug"))
         if v:
             child_inherited["recompa_id"] = v
+    v = first_str(node, ("added_at", "added_on"))
+    if v:
+        child_inherited["added_at"] = v
     art = node.get("art")
     if isinstance(art, dict):
         for ak in ("cover", "hero", "logo"):
@@ -766,6 +774,7 @@ def main() -> int:
             "hero": entry.get("hero") or "",
             "screenshots": (entry.get("screenshots") or [])[:4],
             "genres": entry.get("genres") or [],
+            "added_at": entry.get("added_at") or "",
         }
         if st in ("high", "medium"):
             items.append(out_obj)
