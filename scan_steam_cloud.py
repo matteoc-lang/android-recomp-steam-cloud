@@ -24,7 +24,7 @@ DECOMP_BUDDY_URL = "https://tanookistudios.com/decomp-buddy/catalog.json"
 DROID_RECOMP_URL = "https://raw.githubusercontent.com/MooPuu/droid-recomp/HEAD/catalog.json"
 GITHUB_GRAPHQL_URL = "https://api.github.com/graphql"
 
-SCANNER_VERSION = 4
+SCANNER_VERSION = 5
 META_BATCH_SIZE = 50
 DETAIL_BATCH_SIZE = 15
 
@@ -357,8 +357,12 @@ def classify_steam_cloud(
             return
         seen_snippets.add(key)
         # Steam Cloud solo se la preuve stessa menziona Steam (es. "Steam Cloud",
-        # "steamapps"); menzioni isolate come "Steam Deck" non bastano.
-        if re.search(r"\bsteam\b", snippet, re.I):
+        # "steamapps") o usa gli SDK Steam (JavaSteam, SteamKit, Steamworks):
+        # i port che integrano Steamworks (es. Slay the Spire, Project Zomboid,
+        # Terraria via tML) sono Steam-related anche se il cloud è emulato.
+        # Le menzioni isolate fuori dalle prove (es. "Steam Deck" nel readme di
+        # UNO) non bastano.
+        if re.search(r"\bsteam\b", snippet, re.I) or re.search(r"(?i)(javasteam|steamkit|steamworks)", snippet):
             nonlocal steam_related
             steam_related = True
         evidence.append({
