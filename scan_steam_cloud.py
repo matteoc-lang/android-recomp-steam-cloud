@@ -24,7 +24,7 @@ DECOMP_BUDDY_URL = "https://tanookistudios.com/decomp-buddy/catalog.json"
 DROID_RECOMP_URL = "https://raw.githubusercontent.com/MooPuu/droid-recomp/HEAD/catalog.json"
 GITHUB_GRAPHQL_URL = "https://api.github.com/graphql"
 
-SCANNER_VERSION = 3
+SCANNER_VERSION = 4
 META_BATCH_SIZE = 50
 DETAIL_BATCH_SIZE = 15
 
@@ -170,7 +170,7 @@ def extract_entries_recursive(
         game = first_str(node, ("game", "original_game", "game_title")) or base.get("game", "")
         port_type = (first_str(node, ("type", "port_type", "category")) or base.get("port_type", "")).lower()
         kind = (first_str(node, ("kind",)) or base.get("kind", "")).lower()
-        original_platform = first_str(node, ("original_platform", "console", "system", "source_platform")) or base.get("original_platform", "")
+        original_platform = first_str(node, ("original_platform", "console", "system", "source_platform", "origin")) or base.get("original_platform", "")
         description = first_str(node, ("description", "summary", "short_description")) or base.get("description", "")
         recompa_id = ""
         if source_name == "recompa":
@@ -183,8 +183,8 @@ def extract_entries_recursive(
         if not target_platforms:
             target_platforms = list(base.get("target_platforms", []))
 
-        cover = first_str(node, ("cover", "cover_cdn")) or base.get("cover", "")
-        hero = first_str(node, ("hero", "cover_cdn")) or base.get("hero", "")
+        cover = first_str(node, ("cover_cdn", "cover")) or base.get("cover", "")
+        hero = first_str(node, ("cover_cdn", "hero")) or base.get("hero", "")
         raw_shots = node.get("screenshots") or base.get("screenshots") or []
         screenshots = [str(s) for s in raw_shots if isinstance(s, str) and s.strip().startswith("http")][:8]
         raw_genres = node.get("genres") or base.get("genres") or []
@@ -227,7 +227,7 @@ def extract_entries_recursive(
         ("game", ("game", "original_game", "game_title")),
         ("port_type", ("type", "port_type", "category")),
         ("kind", ("kind",)),
-        ("original_platform", ("original_platform", "console", "system", "source_platform")),
+        ("original_platform", ("original_platform", "console", "system", "source_platform", "origin")),
         ("description", ("description", "summary", "short_description")),
     ):
         v = first_str(node, keys)
@@ -307,10 +307,13 @@ def should_include_entry(entry: dict[str, Any], allowed_types: set[str], allow_a
     if allow_all_types:
         return True, "included"
 
-    norm_type = port_type.replace("-", "_").strip()
+    norm_type = port_type.replace("-", "_").replace(" ", "_").strip()
     if norm_type:
         if any(a in norm_type for a in allowed_types):
             return True, "included"
+        # I "engine port" (es. openmw-android, xash3d) sono port di giochi reali
+        if "engine_port" in norm_type or "engineport" in norm_type:
+            return True, "included:engine_port"
         return False, f"type:{norm_type}"
 
     haystack = f"{entry.get('repo', '')} {entry.get('name', '')} {entry.get('description', '')}".lower()
@@ -343,26 +346,24 @@ def classify_steam_cloud(
     has_high = False
     has_medium = False
     has_review = False
-    steam_mentioned = False
+    steam_related = False
 
     def add_ev(source: str, level: str, snippet: str, label: str) -> None:
         key = f"{source}:{snippet[:80].lower()}"
         if key in seen_snippets:
             return
         seen_snippets.add(key)
+        # Steam Cloud solo se la preuve stessa menziona Steam (es. "Steam Cloud",
+        # "steamapps"); menzioni isolate come "Steam Deck" non bastano.
+        if re.search(r"\bsteam\b", snippet, re.I):
+            nonlocal steam_related
+            steam_related = True
         evidence.append({
             "source": source,
             "level": level,
             "label": label,
             "snippet": snippet,
         })
-
-    # Check if Steam is mentioned anywhere
-    all_texts = [readme_text, repo_description, release_name, release_body] + [c for _, c in gradle_texts]
-    for text in all_texts:
-        if text and re.search(r"\bsteam\b", text, re.I):
-            steam_mentioned = True
-            break
 
     for fname, content in gradle_texts:
         if not content:
@@ -433,12 +434,12 @@ def classify_steam_cloud(
     evidence.sort(key=lambda e: order.get(e["level"], 9))
 
     if has_high:
-        return "high", [e for e in evidence if e["level"] in ("high", "medium")][:4], steam_mentioned
+        return "high", [e for e in evidence if e["level"] in ("high", "medium")][:4], steam_related
     if has_medium:
-        return "medium", [e for e in evidence if e["level"] == "medium"][:4], steam_mentioned
+        return "medium", [e for e in evidence if e["level"] == "medium"][:4], steam_related
     if has_review:
-        return "review", evidence[:3], steam_mentioned
-    return "none", [], steam_mentioned
+        return "review", evidence[:3], steam_related
+    return "none", [], steam_related
 
 
 def pick_best_apk(assets: list[dict[str, Any]]) -> dict[str, Any] | None:
