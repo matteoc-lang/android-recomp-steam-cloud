@@ -37,6 +37,10 @@ Terraria (via tML Pocket Launcher), Slay the Spire, Project Zomboid, Hollow Knig
 - Medium-confidence entries are worth a quick check before relying on them.
 - Some ports are archived or WIP — the site flags them.
 
+### A hope for the future
+
+I'd love to see future recomp/decomp projects start shipping **Steam Cloud support by default**. Most of these ports are built by hobbyist developers who may not even know the original game's saves could sync — and for players, having their progress follow them between PC and Android (or between devices) is a huge quality-of-life feature. If you're working on a port and integrate Steamworks (or JavaSteam on Android), your game shows up in this index automatically — so building cloud sync in from the start is the easiest way to get featured here. Fingers crossed this index helps that conversation! 😄
+
 The site has filters (platform, APK availability, confidence), a "New" tab for what was added in the last week, and a separate section for non-Steam cloud saves. It's available in Italian and English.
 
 Feedback and suggestions welcome — if you know of ports that should (or shouldn't) be in the list, open an issue on GitHub!

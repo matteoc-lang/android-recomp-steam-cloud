@@ -255,7 +255,7 @@
     <header>
       <div>
         <h1>Android Recomp · Steam Cloud Index</h1>
-        <div class="meta" id="subtitle">Caricamento catalogo…</div>
+        <div class="meta" id="subtitle"></div>
       </div>
       <div class="lang-toggle" id="langToggle">
         <button class="pill active" data-lang="it">Italiano</button>
@@ -267,28 +267,21 @@
     <div class="stats" id="stats"></div>
 
     <div class="controls">
-      <input type="search" id="search" placeholder="Cerca gioco, repo, piattaforma o prova (es. JavaSteam, tboi)..." />
-      <select id="platformFilter">
-        <option value="">Tutte le piattaforme</option>
-      </select>
-      <select id="sortBy">
-        <option value="confidence">Ordina: Confidenza + Stelle</option>
-        <option value="pushed">Ordina: Più recenti</option>
-        <option value="stars">Ordina: Stelle</option>
-        <option value="name">Ordina: Nome</option>
-      </select>
+      <input type="search" id="search" />
+      <select id="platformFilter"></select>
+      <select id="sortBy"></select>
       <label class="check">
-        <input type="checkbox" id="apkOnly" /> <span id="apkOnlyLabel">Solo con APK</span>
+        <input type="checkbox" id="apkOnly" /> <span id="apkOnlyLabel"></span>
       </label>
     </div>
 
     <div class="pills" id="pills">
-      <button class="pill active" data-mode="valid">Alta + Media</button>
-      <button class="pill" data-mode="high">Solo Alta</button>
-      <button class="pill" data-mode="medium">Solo Media</button>
-      <button class="pill" data-mode="review">Scartate / TODO</button>
-      <button class="pill" data-mode="new">Novità (ultimi 7 giorni)</button>
-      <button class="pill" data-mode="nonsteam">Non-Steam (cloud non Steam)</button>
+      <button class="pill active" data-mode="valid"></button>
+      <button class="pill" data-mode="high"></button>
+      <button class="pill" data-mode="medium"></button>
+      <button class="pill" data-mode="review"></button>
+      <button class="pill" data-mode="new"></button>
+      <button class="pill" data-mode="nonsteam"></button>
     </div>
 
     <div class="grid" id="grid"></div>
@@ -302,7 +295,9 @@
   <script>
     let payload = { items: [], review: [], stats: {} };
     let mode = "valid";
-    let lang = "it";
+    let dataLoaded = false;
+    // Lingua di default: quella del browser (EN per utenti anglofoni, IT per gli altri)
+    let lang = ((navigator.language || "").toLowerCase().startsWith("en")) ? "en" : "it";
 
     const I18N = {
       it: {
@@ -428,13 +423,29 @@
     function updateStaticTexts() {
       const data = payload;
       const st = data.stats || {};
-      const types = Array.isArray(data.types_filter) ? data.types_filter.join(", ") : data.types_filter || "recomp";
-      document.getElementById("subtitle").textContent =
-        `${t("types_filter")}: ${types} · ${t("sources")}: ${(data.sources || []).length}`;
-      document.getElementById("updatedAt").textContent =
-        `${t("updated")}: ${fmtDate(data.generated_at)}`;
+      document.documentElement.lang = lang;
+      document.querySelectorAll("#langToggle button").forEach((b) => {
+        b.classList.toggle("active", b.dataset.lang === lang);
+      });
+      document.getElementById("search").placeholder = t("search_placeholder");
+      document.getElementById("apkOnlyLabel").textContent = t("apk_only");
+      document.getElementById("fallbackText").innerHTML = t("fallback_text");
+      document.querySelectorAll("#pills .pill").forEach((p) => {
+        p.textContent = t("pill_" + p.dataset.mode);
+      });
 
-      document.getElementById("stats").innerHTML = `
+      if (!dataLoaded) {
+        document.getElementById("subtitle").textContent = t("loading");
+        document.getElementById("updatedAt").textContent = "";
+        document.getElementById("stats").innerHTML = "";
+      } else {
+        const types = Array.isArray(data.types_filter) ? data.types_filter.join(", ") : data.types_filter || "recomp";
+        document.getElementById("subtitle").textContent =
+          `${t("types_filter")}: ${types} · ${t("sources")}: ${(data.sources || []).length}`;
+        document.getElementById("updatedAt").textContent =
+          `${t("updated")}: ${fmtDate(data.generated_at)}`;
+
+        document.getElementById("stats").innerHTML = `
         <div class="stat">${t("stat_catalog")}: <b>${esc(st.total_catalog_repos ?? 0)}</b></div>
         <div class="stat">${t("stat_scanned")}: <b>${esc(st.scanned_android_recomps ?? 0)}</b></div>
         <div class="stat">${t("stat_high")}: <b>${esc(st.high_confidence ?? 0)}</b></div>
@@ -443,10 +454,7 @@
         <div class="stat">${t("stat_non_steam")}: <b>${esc(st.non_steam_games ?? 0)}</b></div>
         <div class="stat">${t("stat_recent")}: <b>${esc(st.recent_added_7d ?? 0)}</b></div>
       `;
-
-      document.getElementById("search").placeholder = t("search_placeholder");
-      document.getElementById("apkOnlyLabel").textContent = t("apk_only");
-      document.getElementById("fallbackText").innerHTML = t("fallback_text");
+      }
 
       // Selettore piattaforme: prima opzione tradotta, preserva selezione
       const sel = document.getElementById("platformFilter");
@@ -472,15 +480,11 @@
         .map((k) => `<option value="${k}">${esc(t("sort_prefix"))}: ${esc(t("sort_" + k))}</option>`)
         .join("");
       sortSel.value = prevSort;
-
-      // Etichette pills
-      document.querySelectorAll("#pills .pill").forEach((p) => {
-        p.textContent = t("pill_" + p.dataset.mode);
-      });
     }
 
     function initData(data) {
       payload = data;
+      dataLoaded = true;
       updateStaticTexts();
       render();
     }
@@ -527,6 +531,10 @@
       });
 
       const grid = document.getElementById("grid");
+      if (!dataLoaded) {
+        grid.innerHTML = `<div class="empty">${esc(t("loading"))}</div>`;
+        return;
+      }
       if (!pool.length) {
         grid.innerHTML = `<div class="empty">${esc(t("empty"))}</div>`;
         return;
@@ -624,6 +632,9 @@
       if (!file) return;
       initData(JSON.parse(await file.text()));
     });
+
+    // Riempe i testi statici nella lingua rilevata prima che arrivi il catalogo
+    updateStaticTexts();
 
     fetch("./data/catalog_steam_cloud.json", { cache: "no-store" })
       .then((r) => {
