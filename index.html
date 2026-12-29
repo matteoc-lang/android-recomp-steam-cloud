@@ -257,6 +257,10 @@
         <h1>Android Recomp · Steam Cloud Index</h1>
         <div class="meta" id="subtitle">Caricamento catalogo…</div>
       </div>
+      <div class="lang-toggle" id="langToggle">
+        <button class="pill active" data-lang="it">Italiano</button>
+        <button class="pill" data-lang="en">English</button>
+      </div>
       <div class="meta" id="updatedAt"></div>
     </header>
 
@@ -274,7 +278,7 @@
         <option value="name">Ordina: Nome</option>
       </select>
       <label class="check">
-        <input type="checkbox" id="apkOnly" /> Solo con APK
+        <input type="checkbox" id="apkOnly" /> <span id="apkOnlyLabel">Solo con APK</span>
       </label>
     </div>
 
@@ -290,7 +294,7 @@
     <div class="grid" id="grid"></div>
 
     <div class="fallback" id="fileFallback" hidden>
-      Impossibile fare fetch automatico (es. apertura tramite <code>file://</code>). Carica manualmente il JSON:
+      <span id="fallbackText"></span>
       <input type="file" id="manualFile" accept=".json,application/json" />
     </div>
   </div>
@@ -298,6 +302,98 @@
   <script>
     let payload = { items: [], review: [], stats: {} };
     let mode = "valid";
+    let lang = "it";
+
+    const I18N = {
+      it: {
+        loading: "Caricamento catalogo…",
+        types_filter: "Filtro tipi",
+        sources: "Fonti",
+        updated: "Aggiornato",
+        stat_catalog: "Catalogo totale",
+        stat_scanned: "Recomp scansionate",
+        stat_high: "Confidenza alta",
+        stat_medium: "Confidenza media",
+        stat_review: "Scartate / TODO",
+        stat_non_steam: "Cloud non-Steam",
+        stat_recent: "Aggiunti (7 giorni)",
+        cover_alt: "Copertina",
+        search_placeholder: "Cerca gioco, repo, piattaforma o prova (es. JavaSteam, tboi)...",
+        all_platforms: "Tutte le piattaforme",
+        sort_prefix: "Ordina",
+        sort_confidence: "Confidenza + Stelle",
+        sort_pushed: "Più recenti",
+        sort_stars: "Stelle",
+        sort_name: "Nome",
+        apk_only: "Solo con APK",
+        pill_valid: "Alta + Media",
+        pill_high: "Solo Alta",
+        pill_medium: "Solo Media",
+        pill_review: "Scartate / TODO",
+        pill_new: "Novità (ultimi 7 giorni)",
+        pill_nonsteam: "Non-Steam (cloud non Steam)",
+        empty: "Nessun risultato con i filtri attuali.",
+        badge_high: "ALTA",
+        badge_medium: "MEDIA",
+        badge_review: "TODO / NO",
+        badge_not_in_list: "NON ANCORA IN LISTA",
+        badge_today: "🆕 OGGI",
+        badge_new: "NUOVO",
+        badge_non_steam: "☁️ NON-STEAM",
+        download_apk: "Scarica APK",
+        variants: "varianti",
+        tag_push: "Push",
+        tag_archived: "Archiviato",
+        tag_added: "Aggiunto",
+        fallback_text: 'Impossibile fare fetch automatico (es. apertura tramite <code>file://</code>). Carica manualmente il JSON:',
+        catalog_error: "Catalogo non caricato",
+      },
+      en: {
+        loading: "Loading catalog…",
+        types_filter: "Type filter",
+        sources: "Sources",
+        updated: "Updated",
+        stat_catalog: "Total catalog",
+        stat_scanned: "Recomp scanned",
+        stat_high: "High confidence",
+        stat_medium: "Medium confidence",
+        stat_review: "Rejected / TODO",
+        stat_non_steam: "Non-Steam cloud",
+        stat_recent: "Added (7 days)",
+        cover_alt: "Cover",
+        search_placeholder: "Search game, repo, platform or proof (e.g. JavaSteam, tboi)...",
+        all_platforms: "All platforms",
+        sort_prefix: "Sort",
+        sort_confidence: "Confidence + Stars",
+        sort_pushed: "Most recent",
+        sort_stars: "Stars",
+        sort_name: "Name",
+        apk_only: "APK only",
+        pill_valid: "High + Medium",
+        pill_high: "High only",
+        pill_medium: "Medium only",
+        pill_review: "Rejected / TODO",
+        pill_new: "New (last 7 days)",
+        pill_nonsteam: "Non-Steam (non-Steam cloud)",
+        empty: "No results with the current filters.",
+        badge_high: "HIGH",
+        badge_medium: "MEDIUM",
+        badge_review: "TODO / NO",
+        badge_not_in_list: "NOT IN LIST YET",
+        badge_today: "🆕 TODAY",
+        badge_new: "NEW",
+        badge_non_steam: "☁️ NON-STEAM",
+        download_apk: "Download APK",
+        variants: "variants",
+        tag_push: "Push",
+        tag_archived: "Archived",
+        tag_added: "Added",
+        fallback_text: 'Automatic fetch failed (e.g. opened via <code>file://</code>). Load the JSON manually:',
+        catalog_error: "Catalog not loaded",
+      },
+    };
+
+    const t = (key) => (I18N[lang] && I18N[lang][key]) || I18N.it[key] || key;
 
     const esc = (v) => String(v ?? "")
       .replace(/&/g, "&amp;")
@@ -314,7 +410,8 @@
     const fmtDate = (iso) => {
       if (!iso) return "—";
       const d = new Date(iso);
-      return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("it-IT");
+      if (Number.isNaN(d.getTime())) return "—";
+      return d.toLocaleDateString(lang === "en" ? "en-US" : "it-IT");
     };
 
     const fmtSize = (bytes) => {
@@ -323,41 +420,68 @@
     };
 
     function badgeInfo(conf) {
-      if (conf === "high") return ["b-high", "ALTA"];
-      if (conf === "medium") return ["b-medium", "MEDIA"];
-      return ["b-review", "TODO / NO"];
+      if (conf === "high") return ["b-high", t("badge_high")];
+      if (conf === "medium") return ["b-medium", t("badge_medium")];
+      return ["b-review", t("badge_review")];
     }
 
-    function initData(data) {
-      payload = data;
+    function updateStaticTexts() {
+      const data = payload;
       const st = data.stats || {};
+      const types = Array.isArray(data.types_filter) ? data.types_filter.join(", ") : data.types_filter || "recomp";
       document.getElementById("subtitle").textContent =
-        `Filtro tipi: ${Array.isArray(data.types_filter) ? data.types_filter.join(", ") : data.types_filter || "recomp"} · Fonti: ${(data.sources || []).length}`;
+        `${t("types_filter")}: ${types} · ${t("sources")}: ${(data.sources || []).length}`;
       document.getElementById("updatedAt").textContent =
-        `Aggiornato: ${fmtDate(data.generated_at)}`;
+        `${t("updated")}: ${fmtDate(data.generated_at)}`;
 
       document.getElementById("stats").innerHTML = `
-        <div class="stat">Catalogo totale: <b>${esc(st.total_catalog_repos ?? 0)}</b></div>
-        <div class="stat">Recomp scansionate: <b>${esc(st.scanned_android_recomps ?? 0)}</b></div>
-        <div class="stat">Confidenza alta: <b>${esc(st.high_confidence ?? 0)}</b></div>
-        <div class="stat">Confidenza media: <b>${esc(st.medium_confidence ?? 0)}</b></div>
-        <div class="stat">Scartate / TODO: <b>${esc(st.review_negated_or_planned ?? 0)}</b></div>
-        <div class="stat">Cloud non-Steam: <b>${esc(st.non_steam_games ?? 0)}</b></div>
-        <div class="stat">Aggiunti (7 giorni): <b>${esc(st.recent_added_7d ?? 0)}</b></div>
+        <div class="stat">${t("stat_catalog")}: <b>${esc(st.total_catalog_repos ?? 0)}</b></div>
+        <div class="stat">${t("stat_scanned")}: <b>${esc(st.scanned_android_recomps ?? 0)}</b></div>
+        <div class="stat">${t("stat_high")}: <b>${esc(st.high_confidence ?? 0)}</b></div>
+        <div class="stat">${t("stat_medium")}: <b>${esc(st.medium_confidence ?? 0)}</b></div>
+        <div class="stat">${t("stat_review")}: <b>${esc(st.review_negated_or_planned ?? 0)}</b></div>
+        <div class="stat">${t("stat_non_steam")}: <b>${esc(st.non_steam_games ?? 0)}</b></div>
+        <div class="stat">${t("stat_recent")}: <b>${esc(st.recent_added_7d ?? 0)}</b></div>
       `;
 
+      document.getElementById("search").placeholder = t("search_placeholder");
+      document.getElementById("apkOnlyLabel").textContent = t("apk_only");
+      document.getElementById("fallbackText").innerHTML = t("fallback_text");
+
+      // Selettore piattaforme: prima opzione tradotta, preserva selezione
+      const sel = document.getElementById("platformFilter");
+      const prevPlat = sel.value;
       const platforms = new Set();
       [...(data.items || []), ...(data.review || [])].forEach((x) => {
         if (x.original_platform && x.original_platform !== "—") platforms.add(x.original_platform);
       });
-      const sel = document.getElementById("platformFilter");
-      sel.innerHTML = `<option value="">Tutte le piattaforme</option>`;
+      sel.innerHTML = `<option value="">${esc(t("all_platforms"))}</option>`;
       [...platforms].sort().forEach((p) => {
         const opt = document.createElement("option");
         opt.value = p;
         opt.textContent = p;
         sel.appendChild(opt);
       });
+      sel.value = prevPlat;
+
+      // Selettore ordinamento
+      const sortSel = document.getElementById("sortBy");
+      const prevSort = sortSel.value;
+      const sortKeys = ["confidence", "pushed", "stars", "name"];
+      sortSel.innerHTML = sortKeys
+        .map((k) => `<option value="${k}">${esc(t("sort_prefix"))}: ${esc(t("sort_" + k))}</option>`)
+        .join("");
+      sortSel.value = prevSort;
+
+      // Etichette pills
+      document.querySelectorAll("#pills .pill").forEach((p) => {
+        p.textContent = t("pill_" + p.dataset.mode);
+      });
+    }
+
+    function initData(data) {
+      payload = data;
+      updateStaticTexts();
       render();
     }
 
@@ -404,12 +528,12 @@
 
       const grid = document.getElementById("grid");
       if (!pool.length) {
-        grid.innerHTML = `<div class="empty">Nessun risultato con i filtri attuali.</div>`;
+        grid.innerHTML = `<div class="empty">${esc(t("empty"))}</div>`;
         return;
       }
 
       grid.innerHTML = pool.map((x) => {
-        const [bCls, bLbl] = mode === "new" && !x.in_cloud_list ? ["b-none", "NON ANCORA IN LISTA"] : badgeInfo(x.confidence);
+        const [bCls, bLbl] = mode === "new" && !x.in_cloud_list ? ["b-none", t("badge_not_in_list")] : badgeInfo(x.confidence);
         const evHtml = (x.evidence || []).map((e) => `
           <div class="ev">
             <span class="ev-src">[${esc(e.source)}]</span>
@@ -418,7 +542,7 @@
         `).join("");
 
         const apkBtn = x.latest_apk_url
-          ? `<a class="btn btn-primary" href="${safeUrl(x.latest_apk_url)}" target="_blank" rel="noopener">Scarica APK${esc(fmtSize(x.latest_apk_size))}</a>`
+          ? `<a class="btn btn-primary" href="${safeUrl(x.latest_apk_url)}" target="_blank" rel="noopener">${esc(t("download_apk"))}${esc(fmtSize(x.latest_apk_size))}</a>`
           : "";
 
         const coverImg = x.cover || x.hero || "";
@@ -436,16 +560,16 @@
           </div>
         `).join("");
 
-        const steamBadge = x.steam_related === false ? `<span class="badge b-none">☁️ NON-STEAM</span>` : "";
+        const steamBadge = x.steam_related === false ? `<span class="badge b-none">${esc(t("badge_non_steam"))}</span>` : "";
 
         return `
           <article class="card">
-            ${coverImg ? `<img class="card-img" loading="lazy" src="${safeUrl(coverImg)}" alt="Copertina ${esc(x.game || x.name)}" />` : ""}
+            ${coverImg ? `<img class="card-img" loading="lazy" src="${safeUrl(coverImg)}" alt="${esc(t("cover_alt"))} ${esc(x.game || x.name)}" />` : ""}
             ${shotsHtml ? `<div class="shots">${shotsHtml}</div>` : ""}
             <div class="card-head">
               <div>
-                <h2 class="title">${esc(x.game || x.name)}${isNewToday ? ' <span class="badge b-high">🆕 OGGI</span>' : isRecent ? ' <span class="badge b-med">NUOVO</span>' : ""}${steamBadge}</h2>
-                <div class="repo">${esc(x.repo)}${(x.variants || []).length ? ` <span class="tag">+${x.variants.length} varianti</span>` : ""}</div>
+                <h2 class="title">${esc(x.game || x.name)}${isNewToday ? ` <span class="badge b-high">${esc(t("badge_today"))}</span>` : isRecent ? ` <span class="badge b-med">${esc(t("badge_new"))}</span>` : ""}${steamBadge}</h2>
+                <div class="repo">${esc(x.repo)}${(x.variants || []).length ? ` <span class="tag">+${x.variants.length} ${esc(t("variants"))}</span>` : ""}</div>
               </div>
               <span class="badge ${bCls}">${bLbl}</span>
             </div>
@@ -453,10 +577,10 @@
               <span class="tag">${esc(x.original_platform || "—")}</span>
               <span class="tag">${esc(x.port_type || "recomp")}</span>
               ${x.stars ? `<span class="tag">★ ${esc(x.stars)}</span>` : ""}
-              ${x.pushed_at ? `<span class="tag">Push: ${esc(fmtDate(x.pushed_at))}</span>` : ""}
+              ${x.pushed_at ? `<span class="tag">${esc(t("tag_push"))}: ${esc(fmtDate(x.pushed_at))}</span>` : ""}
               ${x.latest_tag ? `<span class="tag">${esc(x.latest_tag)}</span>` : ""}
-              ${x.archived ? `<span class="tag">Archiviato</span>` : ""}
-              ${x.added_at ? `<span class="tag">Aggiunto: ${esc(fmtDate(x.added_at))}</span>` : ""}
+              ${x.archived ? `<span class="tag">${esc(t("tag_archived"))}</span>` : ""}
+              ${x.added_at ? `<span class="tag">${esc(t("tag_added"))}: ${esc(fmtDate(x.added_at))}</span>` : ""}
               ${(x.genres || []).slice(0, 3).map((g) => `<span class="tag">${esc(g)}</span>`).join("")}
             </div>
             <div class="ev-list">${evHtml}</div>
@@ -474,9 +598,19 @@
     document.getElementById("pills").addEventListener("click", (e) => {
       const btn = e.target.closest(".pill");
       if (!btn) return;
-      document.querySelectorAll(".pill").forEach((p) => p.classList.remove("active"));
+      document.querySelectorAll("#pills .pill").forEach((p) => p.classList.remove("active"));
       btn.classList.add("active");
       mode = btn.dataset.mode;
+      render();
+    });
+
+    document.getElementById("langToggle").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-lang]");
+      if (!btn || btn.dataset.lang === lang) return;
+      document.querySelectorAll("#langToggle button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      lang = btn.dataset.lang;
+      updateStaticTexts();
       render();
     });
 
@@ -498,7 +632,7 @@
       })
       .then(initData)
       .catch(() => {
-        document.getElementById("subtitle").textContent = "Catalogo non caricato";
+        document.getElementById("subtitle").textContent = t("catalog_error");
         document.getElementById("fileFallback").hidden = false;
       });
   </script>
