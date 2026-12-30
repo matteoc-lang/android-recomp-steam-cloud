@@ -25,7 +25,7 @@ jobs:
   build-and-deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     runs-on: ubuntu-latest
 
     steps:
@@ -78,4 +78,16 @@ jobs:
 
       - name: Deploy su GitHub Pages
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      # L'API di GitHub a volte non trova l'artifact appena caricato
+      # (incidente ripetuto il 29 e il 30 dicembre): ritentiamo dopo una pausa.
+      - name: Attesa prima del retry
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 20
+
+      - name: Deploy su GitHub Pages (retry)
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
